@@ -1,0 +1,254 @@
+
+CREATE DATABASE IF NOT EXISTS oceano_abundante;
+USE oceano_abundante;
+
+CREATE TABLE cargo (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    descripcion VARCHAR(50)
+);
+
+
+CREATE TABLE embarcaciones (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    nombre VARCHAR(50),
+    tipo_embarcacion ENUM('arrastrero','cerquero','palangrero'),
+    numero_matricula INT(6) UNIQUE,
+    eslora FLOAT(6,2),
+    manga FLOAT(6,2),
+    calado FLOAT(6,2),
+    material_casco VARCHAR(50),
+    equipos_navegacion VARCHAR(50),
+    capacidad_bodega_toneladas FLOAT(5,2),
+    autonomia_en_dias INT(3),
+    potencia_motor_principal FLOAT(5,2),
+    velocidad_maxima FLOAT(5,2),
+    anio_construccion YEAR,
+    fecha_ultima_inspeccion DATE
+);
+
+
+CREATE TABLE empleados (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    dni INT NOT NULL,
+    nombre VARCHAR(50),
+    apellidos VARCHAR(50),
+    telefono VARCHAR(11),
+    correo VARCHAR(100) NULL,
+    cargo_id INT,
+    numero_libreta_embarque INT,
+    certificados_de_competencia VARCHAR(50),
+    experiencia_en_anios INT,
+    estado_de_salud VARCHAR(20),
+    FOREIGN KEY (cargo_id) REFERENCES cargo(id) ON DELETE CASCADE
+);
+
+
+CREATE TABLE equipos_de_pesca (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    codigo INT,
+    tipo ENUM('redes','anzuelo','trampas'),
+    embarcacion_asociada_id INT,
+    costo FLOAT(8,2),
+    caracteristicas_tecnicas TEXT,
+    fecha_adquisicion DATE,
+    vida_util_anios INT,
+    FOREIGN KEY (embarcacion_asociada_id) REFERENCES embarcaciones(id) ON DELETE CASCADE 
+);
+
+
+CREATE TABLE mantenimiento (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    embarcacion_asociada_id INT,
+    tipo_de_mantenimiento ENUM('preventivo','correctivo','mejora'),
+    descripcion TEXT,
+    fecha DATE,
+    repuestos_utilizados VARCHAR(100),
+    costo FLOAT(8,2),
+    responsable_id INT,
+    FOREIGN KEY (embarcacion_asociada_id) REFERENCES embarcaciones(id) ON DELETE CASCADE ,
+    FOREIGN KEY (responsable_id) REFERENCES empleados(id) ON DELETE CASCADE 
+);
+
+
+CREATE TABLE inspecciones (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    embarcacion_id INT,
+    descripcion TEXT,
+    hallazgos TEXT,
+    en_condiciones BOOLEAN,
+    responsable_id INT,
+    FOREIGN KEY (embarcacion_id) REFERENCES embarcaciones(id) ON DELETE CASCADE ,
+    FOREIGN KEY (responsable_id) REFERENCES empleados(id) ON DELETE CASCADE 
+);
+
+
+CREATE TABLE especies (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    codigo INT UNIQUE,
+    nombre VARCHAR(50),
+    cuotas_permitidas INT
+);
+
+
+CREATE TABLE zonas_de_pesca (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    nombre VARCHAR(50),
+    codigo INT,
+    restricciones_existentes VARCHAR(100),
+    corrientes_predominantes VARCHAR(100),
+    profundidad_promedio_mts FLOAT(5,2),
+    temperatura_superficial_agua_grados FLOAT(5,2)
+);
+
+
+CREATE TABLE coordenadas_geograficas (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    zona_de_pesca_id INT,
+    latitud_grados DECIMAL(8,5),
+    longitud_grados DECIMAL(8,5),
+    FOREIGN KEY (zona_de_pesca_id) REFERENCES zonas_de_pesca(id) ON DELETE CASCADE 
+);
+
+
+CREATE TABLE especie_zona (
+    especie_id INT,
+    zona_id INT,
+    PRIMARY KEY (especie_id, zona_id),
+    FOREIGN KEY (especie_id) REFERENCES especies(id) ON DELETE CASCADE ,
+    FOREIGN KEY (zona_id) REFERENCES zonas_de_pesca(id) ON DELETE CASCADE 
+);
+
+
+CREATE TABLE metodos_de_pesca (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    nombre VARCHAR(30),
+    descripcion TEXT,
+    equipo_de_pesca_id INT,
+    FOREIGN KEY (equipo_de_pesca_id) REFERENCES equipos_de_pesca(id) ON DELETE CASCADE 
+);
+
+
+CREATE TABLE licencias (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    numero_licencia INT,
+    tipo_de_licencia VARCHAR(50),
+    fecha_emision DATE,
+    embarcacion_asociada_id INT,
+    fecha_vencimiento DATE,
+    autoridad_emisora VARCHAR(50),
+    FOREIGN KEY (embarcacion_asociada_id) REFERENCES embarcaciones(id) ON DELETE CASCADE 
+);
+
+
+CREATE TABLE temporadas_de_captura (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    fecha_inicio DATETIME,
+    fecha_fin DATETIME,
+    especie_id INT,
+    cuotas_globales INT,
+    metodo_de_pesca_id INT,
+    FOREIGN KEY (especie_id) REFERENCES especies(id) ON DELETE CASCADE ,
+    FOREIGN KEY (metodo_de_pesca_id) REFERENCES metodos_de_pesca(id) ON DELETE CASCADE 
+);
+
+
+CREATE TABLE captura (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    fecha_inicio DATETIME,
+    fecha_fin DATETIME,
+    zona_pesca_id INT,
+    embarcacion_id INT,
+    metodo_utilizado_id INT,
+    especie_capturada_id INT,
+    cantidad_capturada_kg FLOAT(8,2),
+    condiciones_climaticas VARCHAR(50),
+    FOREIGN KEY (zona_pesca_id) REFERENCES zonas_de_pesca(id) ON DELETE CASCADE ,
+    FOREIGN KEY (embarcacion_id) REFERENCES embarcaciones(id) ON DELETE CASCADE ,
+    FOREIGN KEY (metodo_utilizado_id) REFERENCES metodos_de_pesca(id) ON DELETE CASCADE ,
+    FOREIGN KEY (especie_capturada_id) REFERENCES especies(id) ON DELETE CASCADE 
+);
+
+
+CREATE TABLE procesamiento_del_producto (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    lote VARCHAR(100),
+    fecha DATE,
+    especie_id INT,
+    cantidad_de_materia_prima FLOAT(8,2),
+    cantidad_producida FLOAT(8,2),
+    rendimiento_obtenido FLOAT(5,2),
+    responsable_produccion_id INT,
+    tipo_de_producto_final VARCHAR(50),
+    tecnica_procesamiento ENUM('congelado','enlatado','salado'),
+    FOREIGN KEY (especie_id) REFERENCES especies(id) ON DELETE CASCADE ,
+    FOREIGN KEY (responsable_produccion_id) REFERENCES empleados(id) ON DELETE CASCADE 
+);
+
+
+CREATE TABLE productos_procesados (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    codigo VARCHAR(10),
+    descripcion TEXT,
+    peso_neto FLOAT(6,2),
+    presentacion VARCHAR(50),
+    fecha_produccion DATE,
+    fecha_vencimiento DATE,
+    tipo_procesamiento VARCHAR(30),
+    temperatura_conservacion INT(3),
+    empaque VARCHAR(50),
+    precio FLOAT(8,2)
+);
+
+
+CREATE TABLE control_de_calidad (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    fecha DATE,
+    parametros_analizados TEXT,
+    empleado_id INT,
+    cumplimiento_estandares BOOLEAN,
+    resultados TEXT,
+    decision ENUM('aprobado','rechazado'),
+    observaciones TEXT,
+    FOREIGN KEY (empleado_id) REFERENCES empleados(id) ON DELETE CASCADE 
+);
+
+
+CREATE TABLE programacion_mantenimiento(
+    id INT AUTO_INCREMENT PRIMARY KEY,
+	 fecha DATE,
+	 embarcacion_id INT,
+	 motivo VARCHAR (30),
+	 FOREIGN KEY (embarcacion_id) REFERENCES embarcaciones(id) ON DELETE CASCADE
+  
+);
+
+
+CREATE TABLE historial_embarcacion (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    embarcacion_id INT NOT NULL,
+    fecha DATE NOT NULL,
+    zona_pesca_id INT,
+    especie_capturada_id INT,
+    cantidad_capturada_kg FLOAT,
+    observaciones VARCHAR(255),
+
+    FOREIGN KEY (embarcacion_id) REFERENCES embarcaciones(id),
+    FOREIGN KEY (zona_pesca_id) REFERENCES zonas_de_pesca(id),
+    FOREIGN KEY (especie_capturada_id) REFERENCES especies(id)
+);
+
+
+CREATE TABLE inventario_productos (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    especie_id INT,
+    tipo_producto VARCHAR(50),
+    cantidad_disponible FLOAT(8,2) DEFAULT 0,
+    ultima_actualizacion DATE,
+    FOREIGN KEY (especie_id) REFERENCES especies(id) ON DELETE CASCADE
+);
+
+CREATE TABLE alertas (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    fecha DATETIME,
+    mensaje TEXT
+);
