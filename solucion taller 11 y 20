@@ -1,0 +1,1081 @@
+---------------------- Taller 11 ------------------------------------------------------
+
+-- 1.	¿Cuáles son todas las capturas de una embarcación específica?
+
+DELIMITER //
+CREATE PROCEDURE sp_capturas_embarcacion(IN id_embarcacion INT)
+BEGIN
+SELECT e.nombre,e.tipo_embarcacion,e.numero_matricula,c.especie_capturada_id,c.cantidad_capturada_kg
+FROM embarcaciones AS e
+INNER JOIN captura AS c
+ON e.id = c.embarcacion_id
+WHERE e.id = id_embarcacion;
+END //
+DELIMITER; 
+
+
+CALL sp_capturas_embarcacion(5)
+
+-- fin
+
+
+
+
+-- 2.¿Qué embarcaciones tienen capacidad de bodega mayor o igual a 50 toneladas?
+
+SELECT * FROM  embarcaciones
+WHERE embarcaciones.capacidad_bodega_toneladas >= 50;
+
+-- fin
+
+
+
+-- 3.¿Cuáles son las capturas de determinada especie en una zona específica?
+
+
+DELIMITER //
+CREATE PROCEDURE SP_capt_especie_zona(IN nom_especie VARCHAR(50), IN zona_pesk INT )
+BEGIN
+SELECT c.id,c.zona_pesca_id,c.cantidad_capturada_kg,e.codigo,e.nombre
+FROM especies AS e
+INNER JOIN captura AS c
+ON c.especie_capturada_id = e.id
+WHERE e.nombre = nom_especie AND c.zona_pesca_id = zona_pesk;
+END //
+DELIMITER;
+
+CALL SP_capt_especie_zona('Atun',3);
+
+-- fin
+
+
+-- 4.¿Qué embarcaciones no son de tipo arrastrero ni cerquero?
+
+SELECT * FROM embarcaciones
+WHERE embarcaciones.tipo_embarcacion <> 'arrastrero' AND embarcaciones.tipo_embarcacion <> 'cerquero';
+
+-- fin
+
+
+
+-- 5.¿Cuáles son las capturas realizadas entre el 1 y el 28 de febrero de 2025?
+
+SELECT * FROM captura
+WHERE captura.fecha_inicio >= '2025-02-01' AND captura.fecha_fin < '2025-03-01';
+
+-- fin
+
+
+-- 6.¿Qué tripulantes tienen cargos de Capitán, Primer Oficial o Jefe de Máquinas?
+
+SELECT * FROM empleados
+INNER JOIN cargo
+ON empleados.cargo_id = cargo.id
+WHERE cargo.descripcion = 'Capitan' OR cargo.descripcion = 'Primer Oficial' OR cargo.descripcion = 'Jefe de Maquinas';
+
+-- fin
+
+
+-- 7.¿Cuáles son las zonas de pesca con características de "corriente fría" o "alta productividad" en su descripción?
+
+SELECT * FROM zonas_de_pesca
+WHERE zonas_de_pesca.corrientes_predominantes = 'Corriente fria' OR zonas_de_pesca.corrientes_predominantes = 'alta productividad';
+
+-- fin
+
+
+
+-- 8.¿Qué equipos de pesca no están asignados a ninguna embarcación?
+
+SELECT * FROM equipos_de_pesca
+WHERE equipos_de_pesca.embarcacion_asociada_id is NULL;
+
+-- fin
+
+
+-- 9.¿Cuáles son las capturas ordenadas por cantidad descendente?
+
+SELECT * FROM captura
+ORDER BY cantidad_capturada_kg DESC ;
+
+-- fin
+
+
+
+
+-- 10.¿Cuál es la captura total por especie y temporada?
+
+SELECT especies.id,especies.codigo, especies.nombre,temporadas_de_captura.fecha_inicio,temporadas_de_captura.fecha_fin, SUM(captura.cantidad_capturada_kg) AS total_captura
+FROM captura
+JOIN especies
+ON especies.id = captura.especie_capturada_id
+JOIN temporadas_de_captura
+ON captura.especie_capturada_id = temporadas_de_captura.especie_id
+GROUP BY especies.nombre,temporadas_de_captura.fecha_inicio,temporadas_de_captura.fecha_fin 
+
+
+-- fin
+
+
+
+
+
+
+
+
+
+---------------------------------- Taller.20 ------------------------------------
+
+
+
+------ Procedimientos Almacenados:
+
+
+
+--1.RegistrarCaptura: Registra una nueva captura con detalles de especies, cantidades y zona.
+
+
+DELIMITER //
+
+CREATE PROCEDURE SP_nueva_captura(
+IN inicio DATETIME,
+IN fin DATETIME,
+IN id_zona_pesca INT,
+IN id_especie INT,
+IN cantidad  FLOAT(6,1))
+BEGIN 
+INSERT INTO captura (fecha_inicio,fecha_fin,zona_pesca_id,especie_capturada_id,cantidad_capturada_kg)
+VALUES ( inicio,fin,id_zona_pesca,id_especie,cantidad);
+END //
+DELIMITER;
+
+CALL SP_nueva_captura('2025-04-05 18:00:00','2025-04-06 06:00:00',5,2,400.8);
+
+-- fin
+
+
+
+
+
+-- 2.AsignarTripulantes: Asigna tripulantes a una embarcación verificando disponibilidad y certificaciones.
+
+
+ 
+ DELIMITER //
+
+CREATE PROCEDURE SP_asig_embarcacion(
+    IN tripulante INT,
+    IN certificado VARCHAR(25),
+    IN embarcacion_asig INT
+)
+BEGIN 
+    DECLARE v_embarcacion_asignada INT;
+    DECLARE v_certificado VARCHAR(50);
+
+    
+    SELECT embarcacion_asignada, certificados_de_competencia
+    INTO v_embarcacion_asignada, v_certificado
+    FROM empleados
+    WHERE id = tripulante;
+
+    
+    IF v_embarcacion_asignada IS NOT NULL THEN
+        SIGNAL SQLSTATE '45000'
+        SET MESSAGE_TEXT = 'Empleado no disponible.';
+    END IF;
+      
+    
+    IF v_certificado != certificado THEN
+        SIGNAL SQLSTATE '45000'   
+        SET MESSAGE_TEXT = 'Certificado incorrecto.';
+    END IF;
+      
+    
+    UPDATE empleados
+    SET embarcacion_asignada = embarcacion_asig
+    WHERE id = tripulante;
+
+END //
+
+DELIMITER ;
+
+ 
+ 
+ CALL   SP_asig_embarcacion(1,'Marinero de cubierta',1)
+ 
+ 
+-- fin
+ 
+ 
+  
+      
+
+-- 3.	ProcesarLotePescado: Registra el procesamiento de un lote capturado con rendimiento y calidad
+
+
+
+DELIMITER //
+
+CREATE PROCEDURE SP_ProcesarLotePescado(
+    IN p_captura_id INT,
+    IN p_lote VARCHAR(100),
+    IN p_fecha DATE,
+    IN p_especie_id INT,
+    IN p_cantidad_materia_prima FLOAT,
+    IN p_cantidad_producida FLOAT,
+    IN p_responsable_id INT,
+    IN p_tipo_producto VARCHAR(50),
+    IN p_tecnica VARCHAR (20),
+    IN co_decision VARCHAR (20),
+    IN co_observaciones TEXT,
+    IN co_resultados VARCHAR(255),    
+    OUT co_procesamiento_id INT,
+    OUT p_rendimiento FLOAT)
+    
+BEGIN
+
+SET p_rendimiento = (p_cantidad_producida / p_cantidad_materia_prima) * 100;
+
+INSERT INTO procesamiento_del_producto (captura_id,lote,fecha,especie_id,cantidad_de_materia_prima,cantidad_producida,responsable_produccion_id,tipo_de_producto_final,tecnica_procesamiento,rendimiento_obtenido)
+VALUES ( p_captura_id,p_lote,p_fecha,p_especie_id,p_cantidad_materia_prima,p_cantidad_producida,p_responsable_id,p_tipo_producto,p_tecnica,p_rendimiento);
+
+
+SET co_procesamiento_id = LAST_INSERT_ID();
+
+INSERT INTO control_de_calidad (resultados,observaciones,decision,procesamiento_id,fecha)
+VALUES (co_resultados,co_observaciones,co_decision,co_procesamiento_id,CURDATE());
+
+
+SELECT pr.id,pr.lote,pr.fecha,pr.cantidad_de_materia_prima,pr.cantidad_producida,pr.rendimiento_obtenido,pr.tipo_de_producto_final, co.id,co.fecha,co.parametros_analizados,co.resultados,co.decision
+FROM procesamiento_del_producto pr
+LEFT JOIN control_de_calidad co 
+ON pr.id = co.procesamiento_id
+
+
+
+END //
+
+
+ DELIMITER;
+ 
+ 
+SET @procesamiento_id = 0;
+SET @rendimiento = 0;
+
+ 
+ 
+ 
+ CALL SP_ProcesarLotePescado(11,'L-2025-011','2025-10-14',7,300,150,6,'Bacalao filete','congelado','aprobado','Buen lote','Dentro limites',@procesamiento_id,@rendimiento);
+
+
+-- fin
+
+
+
+
+
+
+-- 4.	ActualizarCuotas: Actualiza las cuotas disponibles tras registrar una captura.
+
+ DELIMITER //
+
+
+
+CREATE PROCEDURE SP_actualizar_cuotas(IN cap_fecha_in DATETIME,IN cap_fecha_fin DATETIME,IN cap_zona_pesca_id INT, IN cap_embarcacion_id INT,IN  cap_metodo_utilizado_id INT, IN cap_especie_capturada_id INT, IN cap_cantidad_capturada_kg FLOAT,IN cap_condiciones_climaticas VARCHAR(50))    
+
+BEGIN 
+
+	INSERT INTO captura
+	(fecha_inicio,fecha_fin,zona_pesca_id,embarcacion_id,metodo_utilizado_id,especie_capturada_id,cantidad_capturada_kg,condiciones_climaticas)
+	VALUES
+	(cap_fecha_in,cap_fecha_fin,cap_zona_pesca_id,cap_embarcacion_id,cap_metodo_utilizado_id,cap_especie_capturada_id,cap_cantidad_capturada_kg,cap_condiciones_climaticas);
+
+
+	UPDATE especies
+	SET cuotas_permitidas = cuotas_permitidas - cap_cantidad_capturada_kg
+	WHERE especies.id = cap_especie_capturada_id;
+
+
+END //
+
+ DELIMITER //;
+ 
+ 
+CALL  SP_actualizar_cuotas('2025-04-06 10:00:00','2025-04-06 18:00:00',5,4,4,4,200,'Lluvia');
+
+
+
+-- fin
+
+
+
+
+-- 5.	ProgramarMantenimientoEmbarcacion: Programa mantenimiento para una embarcación según horas de uso.
+
+
+
+ DELIMITER //
+
+CREATE PROCEDURE SP_prog_mantenimiento_embarcacion(IN id_embarcacion INT)
+
+BEGIN 
+	DECLARE total_horas INT DEFAULT 0;
+ 
+	SELECT 
+	   
+	    SUM(TIMESTAMPDIFF(HOUR, c.fecha_inicio, c.fecha_fin)) 
+	INTO total_horas
+	    
+	FROM captura c
+	INNER JOIN mantenimiento m 
+	    ON c.embarcacion_id = m.embarcacion_asociada_id
+	WHERE 
+	    c.embarcacion_id = id_embarcacion
+	    AND c.fecha_fin > m.fecha;
+	    
+	if total_horas >= 20 then
+	   INSERT INTO programacion_mantenimiento
+		(fecha,embarcacion_id,motivo)
+		VALUES 
+		(CURDATE(),id_embarcacion,'Horas uso');
+	else
+	   SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'segun las horas de uso no es necesario programar mantenimiento';
+   END IF;
+   
+END //
+
+ DELIMITER;
+ 
+ CALL SP_prog_mantenimiento_embarcacion(2);
+ 
+ 
+ 
+ 
+-- fin 
+
+
+
+
+
+
+
+
+
+
+------------------- triggers
+
+
+
+
+
+
+-- 1.TR_VerificarCuotaPesca: Verifica que una captura no exceda la cuota disponible para la especie.
+
+ DELIMITER //
+
+CREATE TRIGGER TR_VerificarCuotaPesca
+	BEFORE INSERT ON captura
+	FOR EACH ROW 
+	BEGIN 
+	
+	DECLARE cuota_disponible FLOAT;
+
+   
+    SELECT cuotas_permitidas 
+    INTO cuota_disponible
+    FROM especies
+    WHERE id = NEW.especie_capturada_id;
+    
+    
+    IF NEW.cantidad_capturada_kg > cuota_disponible THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'La cantidad capturada excede la cuota disponible para esta especie.';
+    END IF;
+    
+	END //
+
+DELIMITER ;
+
+INSERT INTO captura (especie_capturada_id,cantidad_capturada_kg)
+VALUES (5,4000);
+
+
+-- fin
+
+
+
+
+
+-- 2.	TR_ActualizarHistorialEmbarcacion: Actualiza el historial de una embarcación tras cada faena.
+
+
+
+ DELIMITER //
+
+CREATE TRIGGER TR_ActualizarHistorialEmbarcacion
+AFTER INSERT ON captura
+FOR EACH ROW
+BEGIN
+    INSERT INTO historial_embarcacion (
+        embarcacion_id,
+        fecha,
+        zona_pesca_id,
+        especie_capturada_id,
+        cantidad_capturada_kg
+        )
+    
+    VALUES (
+        NEW.embarcacion_id,
+        NEW.fecha_fin, 
+        NEW.zona_pesca_id,
+        NEW.especie_capturada_id,
+        NEW.cantidad_capturada_kg);
+        
+    
+END //
+
+ DELIMITER ;
+ 
+ 
+INSERT INTO captura (fecha_inicio, fecha_fin, zona_pesca_id, embarcacion_id, metodo_utilizado_id, especie_capturada_id, cantidad_capturada_kg, condiciones_climaticas)
+VALUES ('2025-10-28 08:00:00', '2025-10-28 16:00:00', 3, 1, 2, 5, 150.5, 'Cielo despejado');
+
+
+
+-- fin
+
+
+
+-- 3.TR_ControlarCalidadProcesamiento: Registra automáticamente una alerta si el rendimiento del procesamiento está por debajo del estándar.	
+ 
+ 
+ 
+ 
+ DELIMITER //
+ 
+CREATE TRIGGER TR_ControlarCalidadProcesamiento
+	AFTER INSERT ON procesamiento_del_producto
+	FOR EACH ROW 
+	BEGIN 
+
+
+	if NEW.rendimiento_obtenido < 80 THEN
+		SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'el rendimiento del procesamiento esta por debajo del estandar 80%';
+	END if;
+	
+	END //
+	
+	
+	
+ DELIMITER;
+ 
+ INSERT INTO procesamiento_del_producto (
+    captura_id,
+    lote,
+    fecha,
+    especie_id,
+    cantidad_de_materia_prima,
+    cantidad_producida,
+    rendimiento_obtenido,
+    responsable_produccion_id,
+    tipo_de_producto_final,
+    tecnica_procesamiento
+)
+VALUES (
+    1,
+    'Lote-B2',
+    CURDATE(),
+    1,
+    100.00,
+    70.00,
+    70.00,
+    1,
+    'Producto fallido',
+    'salado'
+);
+
+ 
+ 
+-- fin
+
+
+
+
+
+
+-- 4.TR_VerificarCertificacionesTripulantes: Valida que los tripulantes asignados tengan las certificaciones requeridas.
+
+
+ DELIMITER //
+ 
+	CREATE TRIGGER TR_VerificarCertificacionesTripulantes
+	BEFORE INSERT ON empleados
+	FOR EACH ROW
+	BEGIN
+	  
+	  if new.cargo_id = 1 AND new.certificados_de_competencia != 'Capitan de pesca' THEN
+	  	SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'el certificado de competencia no es el adecuado para el cargo a asumir, debe ser Capitan de pesca';
+	  END if;
+	  	
+	  if new.cargo_id = 2 AND new.certificados_de_competencia <> 'Timonel' THEN
+	   SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'el certificado de competencia no es el adecuado para el cargo a asumir, debe ser Timonel';	
+     END if;
+     
+     
+ 	END //
+	
+	
+	
+ DELIMITER ; 
+ 
+ 
+INSERT INTO empleados (dni, nombre, apellidos, telefono, cargo_id, certificados_de_competencia)
+VALUES (1122334455, 'Carlos', 'Ramírez', '3109876543', 1, 'Timonel');
+
+
+
+-- fin
+
+
+
+
+
+-- 5.TR_ActualizarInventarioProcesado: Actualiza el inventario de productos procesados tras finalizar un lote.
+   
+DELIMITER //
+
+CREATE TRIGGER TR_ActualizarInventarioProductos
+AFTER INSERT ON procesamiento_del_producto
+FOR EACH ROW
+BEGIN
+    DECLARE producto_existente INT;
+
+    
+    SELECT COUNT(*) INTO producto_existente
+    FROM inventario_productos
+    WHERE especie_id = NEW.especie_id
+    AND tipo_producto = NEW.tipo_de_producto_final;
+
+   
+    IF producto_existente > 0 THEN
+        UPDATE inventario_productos
+        SET cantidad_disponible = cantidad_disponible + NEW.cantidad_producida,
+            ultima_actualizacion = CURDATE()
+        WHERE especie_id = NEW.especie_id
+          AND tipo_producto = NEW.tipo_de_producto_final;
+    
+    ELSE
+        INSERT INTO inventario_productos (especie_id, tipo_producto, cantidad_disponible, ultima_actualizacion)
+        VALUES (NEW.especie_id, NEW.tipo_de_producto_final, NEW.cantidad_producida, CURDATE());
+    END IF;
+END //
+
+DELIMITER ;
+
+
+
+INSERT INTO procesamiento_del_producto
+(lote, fecha, especie_id, cantidad_de_materia_prima, cantidad_producida, rendimiento_obtenido, responsable_produccion_id, tipo_de_producto_final, tecnica_procesamiento)
+VALUES
+('Lote001', CURDATE(), 1, 150, 120, 80, 2, 'filete congelado', 'congelado');
+
+
+SELECT * FROM inventario_productos;
+
+
+
+-- fin
+
+
+
+
+
+
+
+
+
+---------------- views
+
+
+
+
+-- 1.V_EstadoFlota: Muestra el estado actual de cada embarcación de la flota
+
+
+CREATE OR REPLACE VIEW V_EstadoFlota AS
+SELECT 
+    e.id AS embarcacion_id,
+    e.nombre AS nombre_embarcacion,
+    e.tipo_embarcacion,
+    e.numero_matricula,
+    e.fecha_ultima_inspeccion,
+    m.fecha AS ultima_fecha_mantenimiento,
+    c.fecha_fin AS ultima_fecha_captura,
+    CASE
+        WHEN DATEDIFF(CURDATE(), m.fecha) > 180 THEN 'Requiere mantenimiento'
+        ELSE 'Operativa'
+    END AS estado
+FROM embarcaciones e
+LEFT JOIN mantenimiento m 
+    ON e.id = m.embarcacion_asociada_id
+LEFT JOIN captura c 
+    ON e.id = c.embarcacion_id;
+    
+    
+    SELECT * FROM V_EstadoFlota;
+    
+    
+
+-- fin
+
+
+
+
+
+-- 2.V_CapturasPorEspecie: Estadísticas de capturas por especie, zona y periodo
+
+
+CREATE VIEW V_CapturasPorEspecie AS
+SELECT 
+    e.nombre AS especie,
+    z.nombre AS zona_de_pesca,
+    YEAR(c.fecha_inicio) AS anio,
+    MONTH(c.fecha_inicio) AS mes,
+    SUM(c.cantidad_capturada_kg) AS total_capturado_kg,
+    COUNT(c.id) AS numero_de_capturas
+FROM captura c
+INNER JOIN especies e ON c.especie_capturada_id = e.id
+INNER JOIN zonas_de_pesca z ON c.zona_pesca_id = z.id
+GROUP BY e.nombre, z.nombre, YEAR(c.fecha_inicio), MONTH(c.fecha_inicio)
+ORDER BY especie;
+
+SELECT * FROM V_CapturasPorEspecie;
+
+
+
+-- fin
+
+
+
+
+
+-- 3.	V_CuotasDisponibles: Presenta las cuotas disponibles por especie y temporada.
+
+
+CREATE VIEW V_CuotasDisponibles AS
+SELECT 
+    e.nombre AS especie,
+    t.fecha_inicio AS inicio_temporada,
+    t.fecha_fin AS fin_temporada,
+    t.cuotas_globales AS cuota_asignada,
+    COALESCE(SUM(c.cantidad_capturada_kg), 0) AS total_capturado,
+    (t.cuotas_globales - COALESCE(SUM(c.cantidad_capturada_kg), 0)) AS cuota_disponible
+FROM temporadas_de_captura t
+INNER JOIN especies e ON t.especie_id = e.id
+LEFT JOIN captura c 
+    ON c.especie_capturada_id = e.id
+    AND c.fecha_inicio BETWEEN t.fecha_inicio AND t.fecha_fin
+GROUP BY e.nombre, t.fecha_inicio, t.fecha_fin, t.cuotas_globales
+ORDER BY e.nombre, t.fecha_inicio DESC;
+
+SELECT * FROM V_CuotasDisponibles;
+
+
+-- fin
+
+
+
+
+-- 4.	V_InventarioProductosProcesados: Inventario actual de productos procesados con lote y calidad.
+
+CREATE VIEW V_InventarioProductosProcesados AS
+SELECT 
+    pp.id AS id_producto,
+    pdp.lote,
+    pp.descripcion AS producto,
+    pp.peso_neto,
+    pp.presentacion,
+    pp.fecha_produccion,
+    pp.fecha_vencimiento,
+    pp.tipo_procesamiento,
+    cc.decision AS estado_calidad
+FROM productos_procesados pp
+LEFT JOIN procesamiento_del_producto pdp ON pp.tipo_procesamiento = pdp.tecnica_procesamiento
+LEFT JOIN control_de_calidad cc ON cc.id = pp.id
+ORDER BY pp.fecha_produccion DESC;
+
+SELECT * FROM V_InventarioProductosProcesados;
+
+
+
+
+-- fin
+
+
+-- 5.V_RendimientoProcesamiento: Análisis del rendimiento del procesamiento por especie y método.
+
+CREATE VIEW V_RendimientoProcesamiento AS
+SELECT 
+    e.nombre AS especie,
+    p.tecnica_procesamiento AS metodo_procesamiento,
+    COUNT(p.id) AS lotes_procesados,
+    SUM(p.cantidad_de_materia_prima) AS total_materia_prima,
+    SUM(p.cantidad_producida) AS total_producido,
+    ROUND(AVG(p.rendimiento_obtenido), 2) AS rendimiento_promedio
+FROM procesamiento_del_producto p
+INNER JOIN especies e ON p.especie_id = e.id
+GROUP BY e.nombre, p.tecnica_procesamiento
+ORDER BY e.nombre;
+
+
+SELECT * FROM V_RendimientoProcesamiento;
+
+-- fin
+
+
+
+
+
+
+
+----------- events
+
+
+
+-- 1.EVT_VerificarLicencias: Verifica periódicamente la vigencia de las licencias de pesca.
+
+ DELIMITER //
+
+CREATE EVENT EVT_VerificarLicencias
+ON SCHEDULE EVERY 5 MINUTE
+DO
+BEGIN
+    INSERT INTO alertas (fecha, mensaje)
+    SELECT 
+        NOW(),
+        CONCAT('La licencia ', numero_licencia, ' de la embarcación ', embarcacion_asociada_id, ' ha vencido el ', fecha_vencimiento)
+    FROM licencias
+    WHERE fecha_vencimiento <= CURDATE();
+END //
+
+ DELIMITER ;
+
+-- fin 
+ 
+ 
+ -- 2.EVT_AnalisisCapturaPorZona: Genera análisis periódicos de rendimiento por zona de pesca.
+ 
+ DELIMITER //
+ 
+ CREATE EVENT EVT_AnalisisCapturaPorZona
+ON SCHEDULE EVERY 5 MINUTE
+DO
+BEGIN
+    SELECT 
+        z.nombre AS zona_pesca,
+        COUNT(c.id) AS numero_capturas,
+        SUM(c.cantidad_capturada_kg) AS total_capturado_kg,
+        AVG(TIMESTAMPDIFF(HOUR, c.fecha_inicio, c.fecha_fin)) AS promedio_horas_faena
+    FROM captura c
+    INNER JOIN zonas_de_pesca z ON c.zona_pesca_id = z.id
+    GROUP BY z.nombre;
+END //
+
+ DELIMITER ;
+ 
+-- fin 
+ 
+ 
+ 
+-- 3.EVT_ControlCalidadProductos: Programa controles de calidad para productos almacenados
+
+ 
+ DELIMITER //
+
+CREATE EVENT EVT_ControlCalidadProductos
+ON SCHEDULE EVERY 10 MINUTE
+DO
+BEGIN
+    INSERT INTO control_de_calidad (fecha, resultados, decision, observaciones)
+    SELECT 
+        CURDATE(),
+        'Pendiente de inspección',
+        'aprobado',
+        'Control programado automáticamente'
+    FROM productos_procesados
+    WHERE fecha_produccion <= CURDATE() - INTERVAL 7 DAY;
+END //
+
+DELIMITER ;
+
+-- fin
+
+
+-- 4.EVT_ActualizarCondicionesZonas: Actualiza la información de condiciones de las zonas de pesca.
+
+ DELIMITER //
+
+CREATE EVENT EVT_ActualizarCondicionesZonas
+ON SCHEDULE EVERY 15 MINUTE
+DO
+BEGIN
+    UPDATE zonas_de_pesca
+    SET 
+        temperatura_superficial_agua_grados = temperatura_superficial_agua_grados + (RAND() * 2 - 1),
+        corrientes_predominantes = 
+            CASE FLOOR(RAND() * 3)
+                WHEN 0 THEN 'Norte'
+                WHEN 1 THEN 'Sur'
+                ELSE 'Este'
+            END
+    WHERE id > 0;
+END //
+
+
+ DELIMITER ;
+ 
+ 
+-- fin 
+
+
+-- 5.EVT_VerificarMantenimientoEquipos: Revisa la necesidad de mantenimiento de equipos de pesca. 
+
+DELIMITER //
+
+CREATE EVENT EVT_VerificarMantenimientoEquipos
+ON SCHEDULE EVERY 10 MINUTE
+DO
+BEGIN
+    
+    INSERT INTO programacion_mantenimiento (fecha, embarcacion_id, motivo)
+    SELECT 
+        CURDATE(),
+        e.embarcacion_asociada_id,
+        CONCAT('Equipo con vida útil próxima a expirar: ', e.tipo)
+    FROM equipos_de_pesca e
+    WHERE e.vida_util_anios <= 1;
+END //
+
+
+ DELIMITER ;
+ 
+-- fin 
+ 
+ 
+ 
+ 
+ ------------------ functions
+ 
+ 
+ 
+ 
+ -- 1.FN_CalcularRendimientoCaptura: Calcula el rendimiento de una captura por tiempo, combustible y tripulación.
+ 
+ 
+ DELIMITER //
+
+CREATE FUNCTION FN_CalcularRendimientoCaptura(
+    cantidad_capturada_kg FLOAT,
+    tiempo_horas FLOAT,
+    combustible_usado_litros FLOAT,
+    tripulantes INT
+)
+RETURNS FLOAT
+DETERMINISTIC
+BEGIN
+    DECLARE rendimiento FLOAT;
+
+    IF tiempo_horas = 0 OR combustible_usado_litros = 0 OR tripulantes = 0 THEN
+        SET rendimiento = 0;
+    ELSE
+        SET rendimiento = cantidad_capturada_kg / (tiempo_horas * combustible_usado_litros * tripulantes);
+    END IF;
+
+    RETURN rendimiento;
+END //
+
+DELIMITER ;
+
+SELECT FN_CalcularRendimientoCaptura(800, 10, 200, 5) AS rendimiento;
+
+-- fin
+
+
+
+
+-- 2.FN_VerificarDisponibilidadEmbarcacion: Determina si una embarcación está disponible para una nueva faena
+
+
+DELIMITER //
+
+CREATE FUNCTION FN_VerificarDisponibilidadEmbarcacion(id_embarcacion INT)
+RETURNS VARCHAR(30)
+DETERMINISTIC
+BEGIN
+    DECLARE en_faena INT DEFAULT 0;
+    DECLARE en_mantenimiento INT DEFAULT 0;
+    DECLARE estado VARCHAR(30);
+
+    
+    SELECT COUNT(*) 
+    INTO en_faena
+    FROM captura
+    WHERE embarcacion_id = id_embarcacion
+      AND fecha_fin IS NULL;  
+
+    
+    SELECT COUNT(*) 
+    INTO en_mantenimiento
+    FROM programacion_mantenimiento
+    WHERE embarcacion_id = id_embarcacion
+      AND fecha >= CURDATE();
+
+    
+    IF en_faena > 0 THEN
+        SET estado = 'En faena';
+    ELSEIF en_mantenimiento > 0 THEN
+        SET estado = 'En mantenimiento';
+    ELSE
+        SET estado = 'Disponible';
+    END IF;
+
+    RETURN estado;
+END //
+
+DELIMITER ;
+
+SELECT FN_VerificarDisponibilidadEmbarcacion(1) AS estado_embarcacion;
+
+
+-- fin
+
+
+
+
+
+-- 3.FN_ObtenerMejorZonaPesca: Sugiere la mejor zona de pesca según históricos para una especie.
+
+
+DELIMITER //
+
+CREATE FUNCTION FN_ObtenerMejorZonaPesca(id_especie INT)
+RETURNS VARCHAR(100)
+DETERMINISTIC
+BEGIN
+    DECLARE mejor_zona VARCHAR(100);
+
+    SELECT z.nombre
+    INTO mejor_zona
+    FROM captura c
+    JOIN zonas_de_pesca z ON c.zona_pesca_id = z.id
+    WHERE c.especie_capturada_id = id_especie
+    ORDER BY c.cantidad_capturada_kg DESC
+    LIMIT 1;
+
+    IF mejor_zona IS NULL THEN
+        SET mejor_zona = 'Sin datos disponibles';
+    END IF;
+
+    RETURN mejor_zona;
+END //
+
+DELIMITER ;
+
+
+SELECT FN_ObtenerMejorZonaPesca(3) AS mejor_zona;
+
+
+-- fin
+
+
+
+
+-- 4.FN_CalcularValorCaptura: Estima el valor comercial de una captura según especies y calidad.
+
+
+DELIMITER //
+
+CREATE FUNCTION FN_CalcularValorCaptura(
+    p_especie_id INT,
+    p_cantidad_kg FLOAT
+)
+RETURNS FLOAT
+DETERMINISTIC
+BEGIN
+    DECLARE v_precio_promedio FLOAT;
+    DECLARE v_valor_total FLOAT;
+
+    
+    SELECT AVG(precio)
+    INTO v_precio_promedio
+    FROM productos_procesados
+    WHERE descripcion LIKE CONCAT('%', p_especie_id, '%')
+    LIMIT 1;
+
+    
+    SET v_valor_total = p_cantidad_kg * IFNULL(v_precio_promedio, 0);
+
+    RETURN v_valor_total;
+END //
+
+DELIMITER ;
+
+
+SELECT FN_CalcularValorCaptura(2, 150) AS valor_estimado;
+
+
+-- fin
+
+
+
+
+-- 5.FN_ObtenerIndicadoresTemporada: Genera indicadores de rendimiento para la temporada actual vs anteriores.
+
+
+
+DELIMITER //
+
+CREATE FUNCTION FN_ObtenerIndicadoresTemporada(p_especie_id INT)
+RETURNS FLOAT
+DETERMINISTIC
+BEGIN
+    DECLARE rendimiento_actual FLOAT DEFAULT 0;
+    DECLARE rendimiento_anterior FLOAT DEFAULT 0;
+    DECLARE indicador FLOAT DEFAULT 0;
+
+    -- Rendimiento promedio de la temporada actual
+    SELECT AVG(cantidad_capturada_kg)
+    INTO rendimiento_actual
+    FROM captura c
+    INNER JOIN temporadas_de_captura t 
+        ON c.especie_capturada_id = t.especie_id
+    WHERE c.especie_capturada_id = p_especie_id
+      AND CURDATE() BETWEEN t.fecha_inicio AND t.fecha_fin;
+
+    
+    SELECT AVG(cantidad_capturada_kg)
+    INTO rendimiento_anterior
+    FROM captura c
+    INNER JOIN temporadas_de_captura t 
+        ON c.especie_capturada_id = t.especie_id
+    WHERE c.especie_capturada_id = p_especie_id
+      AND YEAR(t.fecha_inicio) = YEAR(CURDATE()) - 1;
+
+    
+    IF rendimiento_anterior > 0 THEN
+        SET indicador = (rendimiento_actual / rendimiento_anterior) * 100;
+    ELSE
+        SET indicador = 0;
+    END IF;
+
+    RETURN indicador;
+END //
+
+DELIMITER ;
+
+
+SELECT FN_ObtenerIndicadoresTemporada(1) AS indicador_rendimiento;
+
+
+-- fin
+
+
